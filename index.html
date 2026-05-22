@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VeloDash — 실내 사이클</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0a0a0a;
+    --surface:  #141414;
+    --surface2: #1e1e1e;
+    --border:   #2a2a2a;
+    --text:     #ffffff;
+    --muted:    #777777;
+    --accent:   #00E5FF;
+    --warn:     #FFA726;
+    --danger:   #EF5350;
+    --success:  #66BB6A;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overflow: hidden;
+  }
+
+  /* ── 앱 래퍼 ── */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  /* ── 상단: YouTube 영역 ── */
+  #video-section {
+    flex: 0 0 46vh;
+    background: #000;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #video-section iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+  }
+
+  #video-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 24px;
+    width: 100%;
+  }
+
+  #video-placeholder .play-icon { font-size: 48px; color: var(--muted); }
+  #video-placeholder p { color: var(--muted); font-size: 14px; }
+
+  .url-row {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    max-width: 520px;
+  }
+
+  .url-row input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    transition: border-color .2s;
+  }
+
+  .url-row input:focus { border-color: var(--accent); }
+
+  .url-row button, #change-video-btn {
+    background: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: opacity .2s;
+  }
+
+  .url-row button:hover, #change-video-btn:hover { opacity: 0.85; }
+
+  #change-video-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(0,0,0,.65);
+    color: var(--text);
+    font-size: 12px;
+    padding: 6px 12px;
+    z-index: 10;
+  }
+
+  #open-yt-btn {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    background: rgba(0,0,0,.65);
+    color: var(--muted);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    text-decoration: none;
+    z-index: 10;
+    transition: color .2s;
+  }
+  #open-yt-btn:hover { color: var(--text); }
+
+  /* ── 하단: 데이터 패널 ── */
+  #data-panel {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 20px;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* 위 행: 좌 스탯 | 게이지 | 우 스탯 (대칭) */
+  #top-row {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 2px;
+  }
+
+  /* 좌·우 스탯 열 */
+  #left-col, #right-col {
+    width: 80px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    justify-content: center;
+  }
+
+  /* 중앙: 게이지 + BLE */
+  #gauge-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  /* 게이지 SVG */
+  #gauge-wrap {
+    position: relative;
+    width: 150px;
+    height: 150px;
+    flex-shrink: 0;
+  }
+
+  #gauge-wrap svg { display: block; }
+
+  #gauge-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  #gauge-rpm {
+    font-size: 50px;
+    font-weight: 800;
+    letter-spacing: -2px;
+    line-height: 1;
+    color: var(--accent);
+    transition: color .3s;
+  }
+
+  #gauge-unit {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+    margin-top: 2px;
+  }
+
+  /* BLE 버튼 */
+  #ble-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1.5px solid var(--muted);
+    border-radius: 10px;
+    padding: 7px 14px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color .2s, color .2s;
+    min-width: 130px;
+    justify-content: center;
+  }
+
+  #ble-btn .ble-icon { font-size: 16px; }
+  #ble-btn .ble-sub  { font-size: 10px; color: var(--muted); display: block; }
+
+  #ble-btn.scanning  { border-color: var(--warn);    color: var(--warn);    animation: pulse 1.2s ease-in-out infinite; }
+  #ble-btn.connected { border-color: var(--success); color: var(--success); }
+  #ble-btn.error     { border-color: var(--danger);  color: var(--danger);  }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+  #ble-error { color: var(--danger); font-size: 11px; text-align: center; max-width: 160px; }
+
+  /* 스탯 박스 */
+  .stat-box {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+
+  .stat-label {
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    margin-bottom: 2px;
+  }
+
+  .stat-value-row { display: flex; align-items: flex-end; gap: 3px; }
+
+  .stat-value {
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -1px;
+    line-height: 1;
+    color: var(--text);
+  }
+
+  .stat-unit { font-size: 11px; color: var(--muted); margin-bottom: 1px; }
+
+  /* 케이던스 존 바 */
+  #zone-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: 2px;
+  }
+
+  .zone-title {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  #zone-bars {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    max-width: 500px;
+  }
+
+  .zone-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+
+  .zone-bar {
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    opacity: .2;
+    transition: opacity .25s, height .25s;
+  }
+
+  .zone-item.active .zone-bar { opacity: 1; height: 8px; }
+  .zone-lbl  { font-size: 10px; color: var(--muted); font-weight: 700; }
+  .zone-name { font-size: 9px;  color: var(--muted); opacity: .7; }
+  .zone-range{ font-size: 9px;  color: var(--muted); opacity: .5; }
+  .zone-item.active .zone-lbl,
+  .zone-item.active .zone-name { color: inherit; }
+
+  /* 컨트롤 버튼 */
+  #controls { display: flex; gap: 10px; justify-content: center; }
+
+  .ctrl-btn {
+    width: 120px;
+    border: none;
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: opacity .2s;
+  }
+
+  .ctrl-btn:hover { opacity: .85; }
+  #btn-toggle        { background: var(--accent);  color: #000; }
+  #btn-toggle.paused { background: var(--warn);    color: #000; }
+  #btn-reset         { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  #btn-save          { background: var(--success); color: #000; display: none; }
+
+  /* ── 상단 바 (기록 버튼 + 시계 + 체중 + 풀스크린) ── */
+  #top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 4px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  #history-btn, #fullscreen-btn {
+    background: rgba(255,255,255,.07);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    cursor: pointer;
+    transition: background .2s;
+  }
+
+  #history-btn:hover, #fullscreen-btn:hover { background: rgba(255,255,255,.14); }
+
+  #clock { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: .5px; }
+
+  /* 체중 입력 */
+  #weight-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255,255,255,.07);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 10px;
+  }
+
+  #weight-wrap label { font-size: 11px; color: var(--muted); }
+
+  #weight-input {
+    width: 40px;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    outline: none;
+    text-align: right;
+  }
+
+  #weight-wrap span { font-size: 11px; color: var(--muted); }
+
+  /* ── 기록 모달 ── */
+  #history-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.75);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #history-modal.open { display: flex; }
+
+  #history-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    width: min(600px, 92vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  #history-header h2 { font-size: 16px; font-weight: 700; }
+
+  #history-close {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 2px 6px;
+  }
+
+  #history-close:hover { color: var(--text); }
+
+  #history-list {
+    overflow-y: auto;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .record-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .record-date { font-size: 11px; color: var(--muted); white-space: nowrap; min-width: 80px; }
+
+  .record-stats { flex: 1; display: flex; gap: 16px; }
+
+  .record-stat { display: flex; flex-direction: column; gap: 2px; }
+  .record-stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+  .record-stat-value { font-size: 15px; font-weight: 700; }
+
+  .record-delete {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    padding: 4px 8px;
+    cursor: pointer;
+    transition: border-color .2s, color .2s;
+  }
+
+  .record-delete:hover { border-color: var(--danger); color: var(--danger); }
+
+  #history-empty { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── 상단: YouTube ── -->
+  <div id="video-section">
+    <div id="video-placeholder">
+      <span class="play-icon">▶</span>
+      <p>YouTube 영상을 불러오세요</p>
+      <div class="url-row">
+        <input id="url-input" type="url" placeholder="YouTube URL 붙여넣기" autocomplete="off">
+        <button onclick="loadVideo()">불러오기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 상단 바: 기록 보기 | 시계 | 체중 | 풀스크린 ── -->
+  <div id="top-bar">
+    <button id="history-btn"    onclick="showHistory()">📋 기록 보기</button>
+    <span   id="clock"></span>
+    <div id="weight-wrap">
+      <label for="weight-input">체중</label>
+      <input id="weight-input" type="number" min="30" max="200" value="70">
+      <span>kg</span>
+    </div>
+    <button id="fullscreen-btn" onclick="toggleFullscreen()">⛶ 전체화면</button>
+  </div>
+
+  <!-- ── 하단: 데이터 패널 ── -->
+  <div id="data-panel">
+
+    <!-- 위 행: 좌 스탯 | 게이지 | 우 스탯 -->
+    <div id="top-row">
+
+      <div id="left-col">
+        <div class="stat-box">
+          <div class="stat-label">시간</div>
+          <div class="stat-value-row"><span id="stat-time" class="stat-value">00:00</span></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">평균 RPM</div>
+          <div class="stat-value-row"><span id="stat-avg" class="stat-value" style="color:var(--accent)">0</span></div>
+        </div>
+      </div>
+
+      <div id="gauge-col">
+        <div id="gauge-wrap">
+          <svg id="gauge-svg" width="150" height="150" viewBox="0 0 180 180"></svg>
+          <div id="gauge-center">
+            <span id="gauge-rpm">0</span>
+            <span id="gauge-unit">RPM</span>
+          </div>
+        </div>
+        <button id="ble-btn" onclick="toggleBLE()">
+          <span class="ble-icon">◎</span>
+          <span id="ble-label">BLE 연결</span>
+        </button>
+        <div id="ble-error"></div>
+      </div>
+
+      <div id="right-col">
+        <div class="stat-box">
+          <div class="stat-label">최대 RPM</div>
+          <div class="stat-value-row"><span id="stat-max" class="stat-value" style="color:var(--warn)">0</span></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">칼로리</div>
+          <div class="stat-value-row">
+            <span id="stat-cal" class="stat-value" style="color:var(--danger)">0</span>
+            <span class="stat-unit">kcal</span>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /top-row -->
+
+    <!-- 케이던스 존 바 -->
+    <div id="zone-section">
+      <div class="zone-title">케이던스 존</div>
+      <div id="zone-bars"></div>
+    </div>
+
+    <!-- 최하단: 시작 / 리셋 / 저장 -->
+    <div id="controls">
+      <button id="btn-toggle" class="ctrl-btn paused" onclick="toggleTimer()">시작</button>
+      <button id="btn-reset"  class="ctrl-btn"        onclick="resetTimer()">리셋</button>
+      <button id="btn-save"   class="ctrl-btn"        onclick="saveSession()">저장</button>
+    </div>
+
+  </div>
+</div>
+
+
+<!-- 기록 모달 -->
+<div id="history-modal" onclick="hideHistory(event)">
+  <div id="history-panel">
+    <div id="history-header">
+      <h2>운동 기록</h2>
+      <button id="history-close" onclick="hideHistory()">✕</button>
+    </div>
+    <div id="history-list"></div>
+  </div>
+</div>
+
+<script>
+// ── 상수 ──────────────────────────────────────────────
+const CSC_SERVICE = 0x1816;
+const CSC_CHAR    = 0x2a5b;
+const GAUGE_MAX   = 130;
+const STORAGE_KEY = 'velodash_records';
+const ZONES = [
+  { label:'Zone 1', name:'워밍업',   min:0,   max:59,  color:'#4FC3F7', met:4  },
+  { label:'Zone 2', name:'지방연소', min:60,  max:74,  color:'#81C784', met:6  },
+  { label:'Zone 3', name:'유산소',   min:75,  max:89,  color:'#FFD54F', met:8  },
+  { label:'Zone 4', name:'고강도',   min:90,  max:104, color:'#FF8A65', met:10 },
+  { label:'Zone 5', name:'최대',     min:105, max:999, color:'#EF5350', met:12 },
+];
+
+// ── 상태 ──────────────────────────────────────────────
+let cadence       = 0;
+let isRunning     = false;
+let elapsed       = 0;
+let totalCadence  = 0;
+let samples       = 0;
+let maxCadence    = 0;
+let calories      = 0;
+let timerInterval = null;
+
+// BLE
+let bleDevice  = null;
+let bleChar    = null;
+let prevCrank  = null;
+
+// ── 체중 ──────────────────────────────────────────────
+function getWeight() {
+  const v = parseFloat(document.getElementById('weight-input').value);
+  return (!isNaN(v) && v > 0) ? v : 70;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const saved = localStorage.getItem('velodash_weight');
+  if (saved) document.getElementById('weight-input').value = saved;
+});
+
+document.getElementById('weight-input')?.addEventListener('change', () => {
+  localStorage.setItem('velodash_weight', document.getElementById('weight-input').value);
+});
+
+// ── YouTube ───────────────────────────────────────────
+function extractYouTubeId(url) {
+  const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|embed\/|v\/))([^&?#\s]{11})/);
+  return m ? m[1] : null;
+}
+
+function loadVideo() {
+  const url = document.getElementById('url-input').value.trim();
+  const id  = extractYouTubeId(url);
+  if (!id) { alert('올바른 YouTube URL을 입력하세요.'); return; }
+
+  const sec = document.getElementById('video-section');
+  sec.innerHTML = `
+    <iframe
+      src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&controls=1&rel=0&modestbranding=1"
+      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+      allowfullscreen></iframe>
+    <button id="change-video-btn" onclick="resetVideo()">영상 변경</button>
+    <a id="open-yt-btn" href="https://www.youtube.com/watch?v=${id}" target="_blank">
+      ↗ YouTube에서 열기
+    </a>`;
+}
+
+function resetVideo() {
+  document.getElementById('video-section').innerHTML = `
+    <div id="video-placeholder">
+      <span class="play-icon">▶</span>
+      <p>YouTube 영상을 불러오세요</p>
+      <div class="url-row">
+        <input id="url-input" type="url" placeholder="YouTube URL 붙여넣기" autocomplete="off">
+        <button onclick="loadVideo()">불러오기</button>
+      </div>
+    </div>`;
+}
+
+// ── 게이지 SVG ────────────────────────────────────────
+const G_CX = 90, G_CY = 90, G_R = 74, G_STROKE = 14;
+const G_START = 135, G_SWEEP = 270;
+
+function polarToXY(cx, cy, r, deg) {
+  const rad = (deg - 90) * Math.PI / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+
+function arcPath(cx, cy, r, startDeg, sweepDeg) {
+  if (sweepDeg <= 0) return '';
+  const s = Math.min(sweepDeg, 359.99);
+  const [sx, sy] = polarToXY(cx, cy, r, startDeg);
+  const [ex, ey] = polarToXY(cx, cy, r, startDeg + s);
+  return `M ${sx} ${sy} A ${r} ${r} 0 ${s > 180 ? 1 : 0} 1 ${ex} ${ey}`;
+}
+
+function initGauge() {
+  document.getElementById('gauge-svg').innerHTML = `
+    <defs>
+      <linearGradient id="ag" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#00E5FF" stop-opacity=".5"/>
+        <stop offset="1" stop-color="#00E5FF"/>
+      </linearGradient>
+    </defs>
+    <path fill="none" stroke="#2a2a2a" stroke-width="${G_STROKE}" stroke-linecap="round"
+          d="${arcPath(G_CX, G_CY, G_R, G_START, G_SWEEP)}"/>
+    <path id="gauge-arc" fill="none" stroke="url(#ag)" stroke-width="${G_STROKE}"
+          stroke-linecap="round" d=""/>`;
+}
+
+function updateGauge(rpm, color) {
+  const sweep = Math.min(rpm / GAUGE_MAX, 1) * G_SWEEP;
+  document.getElementById('gauge-arc').setAttribute('d', arcPath(G_CX, G_CY, G_R, G_START, sweep));
+  const svg = document.getElementById('gauge-svg');
+  svg.querySelector('#ag stop:first-child').setAttribute('stop-color', color);
+  svg.querySelector('#ag stop:last-child').setAttribute('stop-color', color);
+  document.getElementById('gauge-rpm').textContent = rpm;
+  document.getElementById('gauge-rpm').style.color  = color;
+}
+
+// ── 존 바 ─────────────────────────────────────────────
+function initZones() {
+  document.getElementById('zone-bars').innerHTML = ZONES.map((z, i) => `
+    <div class="zone-item" id="zone-${i}">
+      <div class="zone-bar" style="background:${z.color}"></div>
+      <span class="zone-lbl" style="color:${z.color}">${z.label}</span>
+      <span class="zone-name">${z.name}</span>
+      <span class="zone-range">${z.max === 999 ? z.min + '+' : z.min + '-' + z.max}</span>
+    </div>`).join('');
+}
+
+function getZoneIndex(rpm) {
+  return ZONES.findIndex(z => rpm >= z.min && rpm <= z.max);
+}
+
+function updateZones(rpm) {
+  const active = getZoneIndex(rpm);
+  ZONES.forEach((_, i) => document.getElementById(`zone-${i}`).classList.toggle('active', i === active));
+}
+
+// ── 타이머 ────────────────────────────────────────────
+function tick() {
+  elapsed++;
+
+  if (cadence > 0) {
+    totalCadence += cadence;
+    samples++;
+    const zi  = getZoneIndex(cadence);
+    const met = zi >= 0 ? ZONES[zi].met : 4;
+    calories += (met * getWeight()) / 3600;
+  }
+
+  maxCadence = Math.max(maxCadence, cadence);
+
+  const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
+  const ss = String(elapsed % 60).padStart(2, '0');
+  document.getElementById('stat-time').textContent = `${mm}:${ss}`;
+  document.getElementById('stat-avg').textContent  = samples ? Math.round(totalCadence / samples) : 0;
+  document.getElementById('stat-max').textContent  = maxCadence;
+  document.getElementById('stat-cal').textContent  = Math.round(calories);
+}
+
+function toggleTimer() {
+  const btn     = document.getElementById('btn-toggle');
+  const saveBtn = document.getElementById('btn-save');
+  if (isRunning) {
+    clearInterval(timerInterval);
+    isRunning = false;
+    btn.textContent = '시작';
+    btn.classList.add('paused');
+    if (elapsed > 0) saveBtn.style.display = 'block';
+  } else {
+    timerInterval = setInterval(tick, 1000);
+    isRunning = true;
+    btn.textContent = '일시정지';
+    btn.classList.remove('paused');
+    saveBtn.style.display = 'none';
+  }
+}
+
+function resetTimer() {
+  clearInterval(timerInterval);
+  isRunning = false;
+  elapsed = totalCadence = samples = maxCadence = calories = 0;
+  document.getElementById('stat-time').textContent = '00:00';
+  document.getElementById('stat-avg').textContent  = '0';
+  document.getElementById('stat-max').textContent  = '0';
+  document.getElementById('stat-cal').textContent  = '0';
+  document.getElementById('btn-toggle').textContent = '시작';
+  document.getElementById('btn-toggle').classList.add('paused');
+  document.getElementById('btn-save').style.display = 'none';
+}
+
+// ── 운동 기록 저장 ─────────────────────────────────────
+function loadRecords() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+  catch { return []; }
+}
+
+function saveSession() {
+  if (elapsed < 10) { alert('10초 이상 운동 후 저장할 수 있습니다.'); return; }
+  const now    = new Date();
+  const record = {
+    id:          now.getTime(),
+    date:        now.toLocaleDateString('ko-KR'),
+    time:        now.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
+    durationFmt: document.getElementById('stat-time').textContent,
+    avgCadence:  samples ? Math.round(totalCadence / samples) : 0,
+    maxCadence,
+    calories:    Math.round(calories),
+  };
+  const records = loadRecords();
+  records.unshift(record);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  document.getElementById('btn-save').style.display = 'none';
+  alert(`저장 완료!\n시간: ${record.durationFmt}  평균: ${record.avgCadence} RPM  칼로리: ${record.calories} kcal`);
+}
+
+function deleteRecord(id) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(loadRecords().filter(r => r.id !== id)));
+  renderHistory();
+}
+
+function renderHistory() {
+  const records = loadRecords();
+  const list    = document.getElementById('history-list');
+  if (!records.length) {
+    list.innerHTML = '<div id="history-empty">저장된 기록이 없습니다.</div>';
+    return;
+  }
+  list.innerHTML = records.map(r => `
+    <div class="record-card">
+      <div class="record-date">${r.date}<br>${r.time}</div>
+      <div class="record-stats">
+        <div class="record-stat">
+          <span class="record-stat-label">시간</span>
+          <span class="record-stat-value">${r.durationFmt}</span>
+        </div>
+        <div class="record-stat">
+          <span class="record-stat-label">평균 RPM</span>
+          <span class="record-stat-value" style="color:var(--accent)">${r.avgCadence}</span>
+        </div>
+        <div class="record-stat">
+          <span class="record-stat-label">최대 RPM</span>
+          <span class="record-stat-value" style="color:var(--warn)">${r.maxCadence}</span>
+        </div>
+        <div class="record-stat">
+          <span class="record-stat-label">칼로리</span>
+          <span class="record-stat-value" style="color:var(--danger)">${r.calories} kcal</span>
+        </div>
+      </div>
+      <button class="record-delete" onclick="deleteRecord(${r.id})">삭제</button>
+    </div>`).join('');
+}
+
+function showHistory() { renderHistory(); document.getElementById('history-modal').classList.add('open'); }
+function hideHistory(e) {
+  if (!e || e.target === document.getElementById('history-modal')) {
+    document.getElementById('history-modal').classList.remove('open');
+  }
+}
+
+// ── 케이던스 업데이트 ─────────────────────────────────
+function setCadence(rpm) {
+  cadence = Math.min(rpm, 200);
+  const zi    = getZoneIndex(cadence);
+  const color = zi >= 0 ? ZONES[zi].color : '#00E5FF';
+  updateGauge(cadence, color);
+  updateZones(cadence);
+}
+
+// ── BLE / Web Bluetooth ───────────────────────────────
+function setBLEState(state, sub) {
+  const btn = document.getElementById('ble-btn');
+  const lbl = document.getElementById('ble-label');
+  btn.className = '';
+  document.getElementById('ble-error').textContent = '';
+  const map = {
+    idle:       { text:'BLE 연결', icon:'◎', cls:'' },
+    scanning:   { text:'스캔 중…', icon:'⟳', cls:'scanning' },
+    connecting: { text:'연결 중…', icon:'⟳', cls:'scanning' },
+    connected:  { text:'연결됨',   icon:'●', cls:'connected' },
+    error:      { text:'오류',     icon:'✕', cls:'error' },
+  };
+  const cfg = map[state] || map.idle;
+  if (cfg.cls) btn.classList.add(cfg.cls);
+  lbl.innerHTML = cfg.text + (sub ? `<span class="ble-sub">${sub}</span>` : '');
+  btn.querySelector('.ble-icon').textContent = cfg.icon;
+}
+
+function parseCsc(dataView) {
+  const flags = dataView.getUint8(0);
+  if (!(flags & 0x02) || dataView.byteLength < 5) return null;
+  return { revs: dataView.getUint16(1, true), time: dataView.getUint16(3, true) };
+}
+
+function onCscNotify(event) {
+  const parsed = parseCsc(event.target.value);
+  if (!parsed) return;
+  if (prevCrank) {
+    let dr = parsed.revs - prevCrank.revs;
+    let dt = parsed.time - prevCrank.time;
+    if (dr < 0) dr += 65536;
+    if (dt < 0) dt += 65536;
+    if (dt > 0) setCadence(Math.round((dr / dt) * 1024 * 60));
+  }
+  prevCrank = parsed;
+}
+
+async function toggleBLE() {
+  if (bleDevice?.gatt.connected) {
+    bleDevice.gatt.disconnect();
+    bleDevice = bleChar = prevCrank = null;
+    setCadence(0); setBLEState('idle'); return;
+  }
+  if (!navigator.bluetooth) {
+    document.getElementById('ble-error').textContent = 'Chrome 브라우저에서만 BLE를 사용할 수 있습니다.';
+    setBLEState('error'); return;
+  }
+  setBLEState('scanning');
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [CSC_SERVICE] }],
+      optionalServices: [CSC_SERVICE],
+    });
+    setBLEState('connecting');
+    bleDevice.addEventListener('gattserverdisconnected', () => {
+      setBLEState('idle'); setCadence(0); prevCrank = null;
+    });
+    const server  = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(CSC_SERVICE);
+    bleChar        = await service.getCharacteristic(CSC_CHAR);
+    await bleChar.startNotifications();
+    bleChar.addEventListener('characteristicvaluechanged', onCscNotify);
+    setBLEState('connected', bleDevice.name || bleDevice.id);
+  } catch (e) {
+    if (e.name !== 'NotFoundError') {
+      document.getElementById('ble-error').textContent = e.message;
+      setBLEState('error');
+    } else {
+      setBLEState('idle');
+    }
+  }
+}
+
+// ── 데모 모드 (콘솔: toggleDemo()) ───────────────────
+let demoInterval = null;
+function toggleDemo() {
+  if (demoInterval) { clearInterval(demoInterval); demoInterval = null; setCadence(0); return; }
+  demoInterval = setInterval(() => {
+    setCadence(Math.round(70 + Math.sin(Date.now() / 4000) * 25 + Math.random() * 5));
+  }, 800);
+}
+
+// ── 풀스크린 ──────────────────────────────────────────
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen();
+    document.getElementById('fullscreen-btn').textContent = '✕ 전체화면 종료';
+  } else {
+    document.exitFullscreen();
+    document.getElementById('fullscreen-btn').textContent = '⛶ 전체화면';
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) {
+    document.getElementById('fullscreen-btn').textContent = '⛶ 전체화면';
+  }
+});
+
+// ── 시계 ──────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  const hh  = String(now.getHours()).padStart(2, '0');
+  const mm  = String(now.getMinutes()).padStart(2, '0');
+  const ss  = String(now.getSeconds()).padStart(2, '0');
+  document.getElementById('clock').textContent = `${hh}:${mm}:${ss}`;
+}
+
+// ── Enter 키로 URL 입력 ───────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'url-input' && e.key === 'Enter') loadVideo();
+});
+
+// ── 초기화 ────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  initGauge();
+  initZones();
+  updateGauge(0, '#00E5FF');
+  updateClock();
+  setInterval(updateClock, 1000);
+});
+</script>
+</body>
+</html>
